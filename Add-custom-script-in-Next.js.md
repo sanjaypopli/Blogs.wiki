@@ -276,7 +276,7 @@ function MyApp({ Component, pageProps }) {
 export default MyApp;
 ```
 
-## ** Create `ScriptManager.test.js`**
+## **Create `ScriptManager.test.js`**
 
 ```jsx
 // __tests__/ScriptManager.test.js
