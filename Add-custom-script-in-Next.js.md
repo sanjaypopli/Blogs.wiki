@@ -142,8 +142,10 @@ Here’s your **Next.js 12 Script Strategy Decision Flowchart** so you can insta
 
 ```js
 // scripts.config.js
-const scripts = [
-  // Local analytics
+const ENV = process.env.NODE_ENV; // 'development' | 'production'
+
+let scripts = [
+  // Always load
   {
     id: 'local-analytics',
     src: '/analytics.js',
@@ -151,7 +153,7 @@ const scripts = [
     inlineConfig: `
       window.analyticsConfig = {
         endpoint: '/api/track',
-        enableDebug: true
+        enableDebug: ${ENV !== 'production'}
       };
     `,
     onLoad: () => {
@@ -159,30 +161,52 @@ const scripts = [
         window.analyticsInit(window.analyticsConfig);
       }
     }
-  },
-
-  // Google Analytics
-  {
-    id: 'google-analytics',
-    src: 'https://www.googletagmanager.com/gtag/js?id=UA-XXXXXX-X',
-    strategy: 'afterInteractive',
-    inlineConfig: `
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'UA-XXXXXX-X');
-    `
-  },
-
-  // Hotjar (lazy load)
-  {
-    id: 'hotjar',
-    src: 'https://static.hotjar.com/c/hotjar-XXXXXX.js?sv=6',
-    strategy: 'lazyOnload',
-    onLoad: () => console.log('Hotjar loaded'),
-    async: true
   }
 ];
+
+// Production-only scripts
+if (ENV === 'production') {
+  scripts.push(
+    {
+      id: 'google-analytics',
+      src: 'https://www.googletagmanager.com/gtag/js?id=UA-XXXXXX-X',
+      strategy: 'afterInteractive',
+      inlineConfig: `
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', 'UA-XXXXXX-X');
+      `
+    },
+    {
+      id: 'hotjar',
+      src: 'https://static.hotjar.com/c/hotjar-XXXXXX.js?sv=6',
+      strategy: 'lazyOnload',
+      onLoad: () => console.log('Hotjar loaded')
+    }
+  );
+}
+
+// Staging-only script
+if (process.env.NEXT_PUBLIC_ENV === 'staging') {
+  scripts.push({
+    id: 'staging-monitor',
+    src: 'https://staging.example.com/monitor.js',
+    strategy: 'beforeInteractive'
+  });
+}
+
+// Priority mapping
+const strategyPriority = {
+  beforeInteractive: 1,
+  afterInteractive: 2,
+  lazyOnload: 3
+};
+
+// Sort scripts by priority before exporting
+scripts.sort((a, b) => {
+  return (strategyPriority[a.strategy] || 99) - (strategyPriority[b.strategy] || 99);
+});
 
 export default scripts;
 ```
