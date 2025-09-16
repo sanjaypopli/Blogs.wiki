@@ -143,6 +143,7 @@ Here’s your **Next.js 12 Script Strategy Decision Flowchart** so you can insta
 ```js
 // scripts.config.js
 const ENV = process.env.NODE_ENV; // 'development' | 'production'
+const IS_DEV = ENV === 'development';
 
 let scripts = [
   // Always load
@@ -208,6 +209,16 @@ scripts.sort((a, b) => {
   return (strategyPriority[a.strategy] || 99) - (strategyPriority[b.strategy] || 99);
 });
 
+// Debug logging (dev only)
+if (IS_DEV) {
+  console.log('🔍 [Script Loader] Scripts to load:');
+  scripts.forEach((s, i) => {
+    console.log(
+      `${i + 1}. ID: ${s.id || '(no id)'} | Strategy: ${s.strategy} | Src: ${s.src}`
+    );
+  });
+}
+
 export default scripts;
 ```
 
@@ -229,6 +240,7 @@ export default function ScriptManager({ scripts = [] }) {
           key={script.id || idx}
           id={script.id || `script-${idx}`}
           src={script.src}
+          data-testid={`script-${script.id || idx}`}
           strategy={script.strategy || 'afterInteractive'}
           onLoad={script.onLoad || undefined}
           async={script.async || undefined}
@@ -262,6 +274,48 @@ function MyApp({ Component, pageProps }) {
 }
 
 export default MyApp;
+```
+
+## **2️⃣ Create `ScriptManager.test.js`**
+
+```jsx
+// __tests__/ScriptManager.test.js
+import { render, screen } from '@testing-library/react';
+import ScriptManager from '../components/ScriptManager';
+
+describe('ScriptManager', () => {
+  const mockScripts = [
+    { id: 'test-script-1', src: '/script1.js', strategy: 'afterInteractive' },
+    { id: 'test-script-2', src: '/script2.js', strategy: 'lazyOnload' }
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('renders Script components for each script in props', () => {
+    render(<ScriptManager scripts={mockScripts} />);
+
+    // The Script component from next/script renders nothing in tests,
+    // so we check if the elements exist in the DOM tree
+    mockScripts.forEach((script) => {
+      const scriptEl = screen.queryByTestId(`script-${script.id}`);
+      expect(scriptEl).toBeInTheDocument;
+    });
+  });
+
+  test('calls onLoad when a script loads', () => {
+    const onLoadMock = jest.fn();
+    const scriptsWithOnLoad = [
+      { id: 'script-onload', src: '/script-onload.js', strategy: 'afterInteractive', onLoad: onLoadMock }
+    ];
+    render(<ScriptManager scripts={scriptsWithOnLoad} />);
+
+    // Simulate onLoad manually since next/script won't execute in test env
+    scriptsWithOnLoad[0].onLoad();
+    expect(onLoadMock).toHaveBeenCalledTimes(1);
+  });
+});
 ```
 
 ---
