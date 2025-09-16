@@ -82,3 +82,173 @@ If you’re adding **inline scripts** (e.g., config objects for analytics), you 
 
 ---
 
+Here’s your **Next.js 12 Script Strategy Decision Flowchart** so you can instantly pick the right loading method for any script.
+
+---
+
+## **Flowchart**
+
+```
+                 ┌──────────────────────────────┐
+                 │ Does the script need to run   │
+                 │ BEFORE React hydrates?        │
+                 └──────────────────────────────┘
+                           │
+              ┌────────────┴────────────┐
+              │                         │
+            YES                        NO
+              │                         │
+   ┌─────────────────────┐   ┌──────────────────────────────┐
+   │ Is it small/critical │   │ Does it need to run right    │
+   │ enough to avoid      │   │ after page is interactive?   │
+   │ blocking render?     │   └──────────────────────────────┘
+   └─────────────────────┘              │
+              │                         │
+      ┌───────┴────────┐          ┌─────┴─────┐
+      │                │         YES         NO
+    YES               NO          │           │
+      │                │   ┌────────────┐ ┌───────────────┐
+`beforeInteractive`  Refactor   `afterInteractive`  `lazyOnload`
+                      script       (most common)     (lowest priority)
+```
+
+---
+
+### **How to Read**
+
+1. **Need before React?**
+
+   * Example: Polyfills, feature flags, A/B tests, critical tracking → **`beforeInteractive`**
+2. **Need right after interactive?**
+
+   * Example: Google Analytics, ad scripts, live chat → **`afterInteractive`**
+3. **Non-critical / heavy scripts?**
+
+   * Example: Heatmaps, surveys, optional widgets → **`lazyOnload`**
+
+---
+
+## **Enhanced Script Loader Component**
+
+**Enhanced Universal Script Loader** for Next.js that can handle:
+
+* **Local scripts from `/public/`**
+* **Multiple scripts in sequence**
+* **Extra attributes** like `async` / `defer`
+* **Inline configs per script**
+
+
+## **1️⃣ Create a `scripts.config.js`**
+
+```js
+// scripts.config.js
+const scripts = [
+  // Local analytics
+  {
+    id: 'local-analytics',
+    src: '/analytics.js',
+    strategy: 'afterInteractive',
+    inlineConfig: `
+      window.analyticsConfig = {
+        endpoint: '/api/track',
+        enableDebug: true
+      };
+    `,
+    onLoad: () => {
+      if (window.analyticsInit) {
+        window.analyticsInit(window.analyticsConfig);
+      }
+    }
+  },
+
+  // Google Analytics
+  {
+    id: 'google-analytics',
+    src: 'https://www.googletagmanager.com/gtag/js?id=UA-XXXXXX-X',
+    strategy: 'afterInteractive',
+    inlineConfig: `
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'UA-XXXXXX-X');
+    `
+  },
+
+  // Hotjar (lazy load)
+  {
+    id: 'hotjar',
+    src: 'https://static.hotjar.com/c/hotjar-XXXXXX.js?sv=6',
+    strategy: 'lazyOnload',
+    onLoad: () => console.log('Hotjar loaded'),
+    async: true
+  }
+];
+
+export default scripts;
+```
+
+---
+
+## **2️⃣  `ScriptManager.js`**
+
+(Same as before — still reusable)
+
+```jsx
+// components/ScriptManager.js
+import Script from 'next/script';
+
+export default function ScriptManager({ scripts = [] }) {
+  return (
+    <>
+      {scripts.map((script, idx) => (
+        <Script
+          key={script.id || idx}
+          id={script.id || `script-${idx}`}
+          src={script.src}
+          strategy={script.strategy || 'afterInteractive'}
+          onLoad={script.onLoad || undefined}
+          async={script.async || undefined}
+          defer={script.defer || undefined}
+        >
+          {script.inlineConfig || undefined}
+        </Script>
+      ))}
+    </>
+  );
+}
+```
+
+---
+
+## **3️⃣ Load Scripts in `_app.js`**
+
+```jsx
+// pages/_app.js
+import '../styles/globals.css';
+import ScriptManager from '../components/ScriptManager';
+import scripts from '../scripts.config';
+
+function MyApp({ Component, pageProps }) {
+  return (
+    <>
+      <ScriptManager scripts={scripts} />
+      <Component {...pageProps} />
+    </>
+  );
+}
+
+export default MyApp;
+```
+
+---
+
+### **Advantages of This Setup**
+
+✅ All script definitions in **one central file** (`scripts.config.js`)
+✅ Easy to enable/disable scripts by commenting them out
+✅ No clutter in `_app.js` or `_document.js`
+✅ Works with **local** and **external** scripts
+✅ Flexible: change strategies in one place
+
+---
+
