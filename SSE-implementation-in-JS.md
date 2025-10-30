@@ -230,3 +230,222 @@ app.listen(4000, () => console.log("SSE server running on port 4000"));
 * In Next.js, use **Route Handlers (App Router)** to stream SSE responses.
 
 ---
+
+
+## 🧩 Implementation using custom hook — `useEventSource.js`
+
+This version supports:
+
+* **Default `"message"` event**
+* **Custom event types** (`eventHandlers` option)
+* **Automatic JSON parsing**
+* **Connection state and cleanup**
+
+This is useful when your server sends multiple event types like:
+
+```bash
+event: userUpdate
+data: {"id":1,"name":"John"}
+
+event: systemAlert
+data: {"text":"Server rebooted"}
+```
+
+
+```jsx
+import { useEffect, useState, useRef } from "react";
+
+/**
+ * Custom React hook for Server-Sent Events (SSE)
+ *
+ * @param {string} url - The SSE endpoint
+ * @param {object} options
+ * @param {boolean} [options.parseJson=true] - Auto parse incoming data as JSON
+ * @param {object} [options.eventHandlers] - Map of custom event handlers, e.g. { userUpdate: fn }
+ * @param {function} [options.onError] - Callback for errors
+ *
+ * @returns {{ data: any[], error: any, connected: boolean }}
+ */
+export function useEventSource(
+  url,
+  { parseJson = true, eventHandlers = {}, onError } = {}
+) {
+  const [data, setData] = useState([]);
+  const [error, setError] = useState(null);
+  const [connected, setConnected] = useState(false);
+  const eventSourceRef = useRef(null);
+
+  useEffect(() => {
+    if (!url) return;
+
+    const source = new EventSource(url);
+    eventSourceRef.current = source;
+    setConnected(true);
+
+    // Default message event
+    source.onmessage = (event) => {
+      try {
+        const payload = parseJson ? JSON.parse(event.data) : event.data;
+        setData((prev) => [...prev, payload]);
+      } catch (err) {
+        console.error("Failed to parse SSE message", err);
+      }
+    };
+
+    // Register custom event handlers
+    Object.entries(eventHandlers).forEach(([eventName, handler]) => {
+      source.addEventListener(eventName, (event) => {
+        try {
+          const payload = parseJson ? JSON.parse(event.data) : event.data;
+          handler(payload);
+        } catch (err) {
+          console.error(`Failed to parse custom SSE event '${eventName}'`, err);
+        }
+      });
+    });
+
+    // Error handling
+    source.onerror = (err) => {
+      setError(err);
+      setConnected(false);
+      if (onError) onError(err);
+      source.close();
+    };
+
+    return () => {
+      source.close();
+      setConnected(false);
+    };
+  }, [url, parseJson, onError, JSON.stringify(Object.keys(eventHandlers))]);
+
+  return { data, error, connected };
+}
+```
+
+---
+
+## 🧩 Example Usage — `LiveFeed.jsx`
+
+```jsx
+import { useEventSource } from "./useEventSource";
+
+export default function LiveFeed() {
+  const { data, connected, error } = useEventSource("/api/events", {
+    eventHandlers: {
+      userUpdate: (user) => console.log("User updated:", user),
+      systemAlert: (alert) => alertUser(alert.text),
+    },
+  });
+
+  function alertUser(msg) {
+    alert("⚠️ " + msg);
+  }
+
+  return (
+    <div>
+      <h2>
+        Live Feed {connected ? <span>🟢</span> : <span>🔴</span>}
+      </h2>
+      {error && <p style={{ color: "red" }}>Error: {error.message}</p>}
+
+      <ul>
+        {data.map((item, i) => (
+          <li key={i}>{item.text}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+```
+
+---
+
+## 🧪 Example Server (Express.js)
+
+```js
+import express from "express";
+const app = express();
+
+app.get("/api/events", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  res.write(`data: ${JSON.stringify({ text: "Connected!" })}\n\n`);
+
+  setTimeout(() => {
+    res.write(`event: userUpdate\ndata: ${JSON.stringify({ id: 1, name: "John" })}\n\n`);
+  }, 2000);
+
+  setTimeout(() => {
+    res.write(`event: systemAlert\ndata: ${JSON.stringify({ text: "Server restarted" })}\n\n`);
+  }, 4000);
+
+  req.on("close", () => res.end());
+});
+
+app.listen(4000, () => console.log("SSE server running on port 4000"));
+```
+
+---
+
+## 🧪 Test Cases for Custom Events
+
+**`useEventSource.test.js`**
+
+```jsx
+import { renderHook, act } from "@testing-library/react";
+import { useEventSource } from "./useEventSource";
+
+class MockEventSource {
+  constructor(url) {
+    this.url = url;
+    this.listeners = {};
+  }
+  addEventListener(type, cb) {
+    this.listeners[type] = cb;
+  }
+  dispatch(type, data) {
+    const event = { data: JSON.stringify(data) };
+    if (this.listeners[type]) this.listeners[type](event);
+  }
+  close() {}
+}
+
+describe("useEventSource - custom events", () => {
+  beforeEach(() => {
+    global.EventSource = MockEventSource;
+  });
+
+  test("handles custom event types", () => {
+    const handler = jest.fn();
+    const mock = new MockEventSource("/api/events");
+    global.EventSource = jest.fn(() => mock);
+
+    renderHook(() =>
+      useEventSource("/api/events", {
+        eventHandlers: { userUpdate: handler },
+      })
+    );
+
+    act(() => {
+      mock.dispatch("userUpdate", { name: "Alice" });
+    });
+
+    expect(handler).toHaveBeenCalledWith({ name: "Alice" });
+  });
+});
+```
+
+---
+
+## ✅ Summary
+
+| Feature                  | Supported |
+| ------------------------ | --------- |
+| Default message handling | ✅         |
+| Custom event types       | ✅         |
+| Auto JSON parsing        | ✅         |
+| Error handling + cleanup | ✅         |
+| React hook reusability   | ✅         |
+
